@@ -2153,3 +2153,97 @@ def test_grid_justify_gap(justify_content, x1, x2):
     div1, div2 = article.children
     assert div1.position_x == x1
     assert div2.position_x == x2
+
+
+@assert_no_logs
+@pytest.mark.parametrize('flow', ['row', 'column', 'row dense', 'column dense'])
+@pytest.mark.parametrize('span', [
+    'grid-column-end: span foo',
+    'grid-column-start: span foo',
+    'grid-row-end: span foo',
+    'grid-row-start: span foo',
+    'grid-column: span 2 foo; grid-row: span 2 foo',
+])
+def test_grid_auto_placement_span_unknown_name(flow, span):
+    # Regression test for #3058.
+    page, = render_pages('''
+      <style>
+        @font-face {src: url(weasyprint.otf); font-family: weasyprint}
+        article {
+          display: grid;
+          font-family: weasyprint;
+          font-size: 2px;
+          line-height: 1;
+          width: 10px;
+        }
+      </style>
+      <article style="grid-auto-flow: %s">
+        <div style="%s">a</div>
+      </article>
+    ''' % (flow, span))
+    html, = page.children
+    body, = html.children
+    article, = body.children
+    div, = article.children
+    assert (div.position_x, div.position_y) == (0, 0)
+    assert (div.width, div.height) == (10, 2)
+
+
+@assert_no_logs
+@pytest.mark.parametrize('dense', ['', 'dense'])
+@pytest.mark.parametrize('sibling', [True, False])
+def test_grid_auto_placement_fixed_column_span_row(dense, sibling):
+    # Regression test for #3059.
+    page, = render_pages('''
+      <style>
+        @font-face {src: url(weasyprint.otf); font-family: weasyprint}
+        article {
+          display: grid;
+          font-family: weasyprint;
+          font-size: 2px;
+          grid-auto-rows: 2px;
+          line-height: 1;
+          width: 10px;
+        }
+      </style>
+      <article style="grid-auto-flow: row %s">
+        %s
+        <div style="grid-column: 1; grid-row: span 2">b</div>
+      </article>
+    ''' % (dense, '<div>a</div>' if sibling else ''))
+    html, = page.children
+    body, = html.children
+    article, = body.children
+    div = article.children[-1]
+    assert (div.position_x, div.position_y) == (0, 2 if sibling else 0)
+    assert (div.width, div.height) == (10, 4)
+    assert article.height == (6 if sibling else 4)
+
+
+@assert_no_logs
+def test_grid_auto_placement_fixed_row_span_column():
+    # Regression test for #3059.
+    page, = render_pages('''
+      <style>
+        @font-face {src: url(weasyprint.otf); font-family: weasyprint}
+        article {
+          display: grid;
+          font-family: weasyprint;
+          font-size: 2px;
+          grid-auto-columns: 2px;
+          grid-auto-flow: column;
+          line-height: 1;
+          width: 10px;
+        }
+      </style>
+      <article>
+        <div>a</div>
+        <div style="grid-row: 1; grid-column: span 2">b</div>
+      </article>
+    ''')
+    html, = page.children
+    body, = html.children
+    article, = body.children
+    div1, div2 = article.children
+    assert (div1.position_x, div1.position_y, div1.width) == (0, 0, 2)
+    assert (div2.position_x, div2.position_y, div2.width) == (2, 0, 4)

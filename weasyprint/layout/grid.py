@@ -127,8 +127,20 @@ def _get_span(place):
     return span
 
 
+def _get_auto_placement(start, end, track):
+    """Get placement on given track for an axis with no definite position."""
+    # If the placement contains two spans, remove the one contributed by the end
+    # grid-placement property. If it only contains a span for a named line,
+    # replace it with a span of 1.
+    # https://drafts.csswg.org/css-grid/#grid-placement-errors
+    place = end if start == 'auto' else start
+    if place != 'auto' and place[2] is not None:
+        return (track, 1)
+    return (track, _get_span(place))
+
+
 def _get_second_placement(first_placement, second_start, second_end,
-                          second_tracks, children_positions, first_flow, dense):
+                          children_positions, first_flow, dense):
     occupied_tracks = set()
     for x, y, width, height in children_positions.values():
         # Test whether cells overlap.
@@ -144,37 +156,13 @@ def _get_second_placement(first_placement, second_start, second_end,
         for track in count():
             if track in occupied_tracks:
                 continue
-            if second_start == 'auto':
-                placement = _get_placement(
-                    (None, track + 1, None), second_end, second_tracks)
-            else:
-                assert second_start[0] == 'span'
-                # If the placement contains two spans, remove the one
-                # contributed by the end grid-placement property.
-                # https://drafts.csswg.org/css-grid/#grid-placement-errors
-                assert second_start == 'auto' or second_start[0] == 'span'
-                span = _get_span(second_start)
-                placement = _get_placement(
-                    second_start, (None, track + 1 + span, None), second_tracks)
+            placement = _get_auto_placement(second_start, second_end, track)
             tracks = range(placement[0], placement[0] + placement[1])
             if not set(tracks) & occupied_tracks:
                 return placement
     else:
         track = max(occupied_tracks or [0]) + 1
-        if second_start == 'auto':
-            return _get_placement(
-                (None, track + 1, None), second_end, second_tracks)
-        else:
-            assert second_start[0] == 'span'
-            # If the placement contains two spans, remove the one contributed
-            # by the end grid-placement property.
-            # https://drafts.csswg.org/css-grid/#grid-placement-errors
-            assert second_start == 'auto' or second_start[0] == 'span'
-            for end_track in count(track + 1):
-                placement = _get_placement(
-                    second_start, (None, end_track + 1, None), second_tracks)
-                if placement[0] >= track:
-                    return placement
+        return _get_auto_placement(second_start, second_end, track)
 
 
 def _get_sizing_functions(size):
@@ -738,8 +726,8 @@ def grid_layout(context, box, bottom_space, skip_stack, containing_block,
         second_start = child.style[f'grid_{second_flow}_start']
         second_end = child.style[f'grid_{second_flow}_end']
         second_placement = _get_second_placement(
-            first_placement, second_start, second_end, second_tracks,
-            children_positions, first_flow, 'dense' in flow)
+            first_placement, second_start, second_end, children_positions,
+            first_flow, 'dense' in flow)
         if first_flow == 'row':
             y, height = first_placement
             x, width = second_placement
@@ -779,12 +767,8 @@ def grid_layout(context, box, bottom_space, skip_stack, containing_block,
     for child in remaining_grid_items:
         second_start = child.style[f'grid_{second_flow}_start']
         second_end = child.style[f'grid_{second_flow}_end']
-        span = 1
-        if second_start != 'auto' and second_start[0] == 'span':
-            span = second_start[1]
-        elif second_end != 'auto' and second_end[0] == 'span':
-            span = second_end[1]
-        implicit_second_2 = max(implicit_second_1 + (span or 1), implicit_second_2)
+        _, size = _get_auto_placement(second_start, second_end, implicit_second_1)
+        implicit_second_2 = max(implicit_second_1 + size, implicit_second_2)
 
     # 1.4 Position the remaining grid items.
     implicit_first_1 = 0
@@ -815,15 +799,8 @@ def grid_layout(context, box, bottom_space, skip_stack, containing_block,
                 cursor_second = second_i
                 # 2. Increment the cursor’s row (resp. column) position.
                 for first_i in count(cursor_first):
-                    if first_start == 'auto':
-                        first_i, first_size = _get_placement(
-                            (None, first_i + 1, None), first_end, first_tracks[::2])
-                    else:
-                        assert first_start[0] == 'span'
-                        span = _get_span(first_start)
-                        first_i, first_size = _get_placement(
-                            first_start, (None, first_i + 1 + span, None),
-                            first_tracks[::2])
+                    first_i, first_size = _get_auto_placement(
+                        first_start, first_end, first_i)
                     if first_i < cursor_first:
                         continue
                     for _ in range(first_i, first_i + first_size):
@@ -861,24 +838,10 @@ def grid_layout(context, box, bottom_space, skip_stack, containing_block,
                     # 2. Increment the column (resp. row) position of the cursor.
                     first_i = cursor_first
                     for second_i in range(cursor_second, implicit_second_2):
-                        if first_start == 'auto':
-                            first_i, first_size = _get_placement(
-                                (None, first_i + 1, None), first_end, first_tracks[::2])
-                        else:
-                            assert first_start[0] == 'span'
-                            span = _get_span(first_start)
-                            first_i, first_size = _get_placement(
-                                first_start, (None, first_i + 1 + span, None),
-                                first_tracks[::2])
-                        if second_start == 'auto':
-                            second_i, second_size = _get_placement(
-                                (None, second_i + 1, None), second_end,
-                                second_tracks[::2])
-                        else:
-                            span = _get_span(second_start)
-                            second_i, second_size = _get_placement(
-                                second_start, (None, second_i + 1 + span, None),
-                                second_tracks[::2])
+                        first_i, first_size = _get_auto_placement(
+                            first_start, first_end, first_i)
+                        second_i, second_size = _get_auto_placement(
+                            second_start, second_end, second_i)
                         if first_flow == 'row':
                             x, y = second_i, first_i
                             width, height = second_size, first_size
@@ -926,16 +889,8 @@ def grid_layout(context, box, bottom_space, skip_stack, containing_block,
                 cursor_second = second_i
                 # 2. Increment the cursor’s row (resp. column) position.
                 for cursor_first in count(cursor_first):
-                    if first_start == 'auto':
-                        first_i, first_size = _get_placement(
-                            (None, cursor_first + 1, None), first_end,
-                            first_tracks[::2])
-                    else:
-                        assert first_start[0] == 'span'
-                        span = _get_span(first_start)
-                        first_i, first_size = _get_placement(
-                            first_start, (None, first_i + 1 + span, None),
-                            first_tracks[::2])
+                    first_i, first_size = _get_auto_placement(
+                        first_start, first_end, cursor_first)
                     if first_i < cursor_first:
                         continue
                     for row in range(first_i, first_i + first_size):
@@ -965,23 +920,10 @@ def grid_layout(context, box, bottom_space, skip_stack, containing_block,
                     # 1. Increment the column position of the cursor.
                     first_i = cursor_first
                     for second_i in range(cursor_second, implicit_second_2):
-                        if first_start == 'auto':
-                            first_i, first_size = _get_placement(
-                                (None, first_i + 1, None), first_end, first_tracks[::2])
-                        else:
-                            span = _get_span(first_start)
-                            first_i, first_size = _get_placement(
-                                first_start, (None, first_i + 1 + span, None),
-                                first_tracks[::2])
-                        if second_start == 'auto':
-                            second_i, second_size = _get_placement(
-                                (None, second_i + 1, None), second_end,
-                                second_tracks[::2])
-                        else:
-                            span = _get_span(second_start)
-                            second_i, second_size = _get_placement(
-                                second_start, (None, second_i + 1 + span, None),
-                                second_tracks[::2])
+                        first_i, first_size = _get_auto_placement(
+                            first_start, first_end, first_i)
+                        second_i, second_size = _get_auto_placement(
+                            second_start, second_end, second_i)
                         if first_flow == 'row':
                             x, y = second_i, first_i
                             width, height = second_size, first_size
